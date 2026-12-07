@@ -43,9 +43,24 @@ func (transport *expBackoffTransport) RoundTrip(req *http.Request) (*http.Respon
 			//nolint:wrapcheck
 			return resp, err
 		}
-		time.Sleep(time.Duration(math.Pow(2, float64(i))) * time.Second)
+		resp.Body.Close()
+		if err := waitForBackoff(req.Context(), time.Duration(math.Pow(2, float64(i)))*time.Second); err != nil {
+			return nil, err
+		}
 	}
 	return nil, errTooManyRequests
+}
+
+// waitForBackoff waits for d, but returns early if ctx is cancelled or reaches its deadline.
+func waitForBackoff(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting to retry CII Best Practices request: %w", ctx.Err())
+	}
 }
 
 // GetBadgeLevel implements CIIBestPracticesClient.GetBadgeLevel.
